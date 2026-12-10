@@ -4,11 +4,14 @@ In OPAL 2024.1.0, and still on `master`, the linear space-charge match behind
 `DISTRIBUTION, TYPE=GAUSSMATCHED` applies the **vertical** space-charge strength to the
 **longitudinal** coordinate and the **longitudinal** strength to the **vertical** coordinate.
 At zero current the match is unaffected. With current, the matched beam is wrong: it is
-mismatched in OPAL's own tracking, and the bunch-charge limit of the match comes out too low.
+mismatched in OPAL's own tracking, and the bunch-charge limit of the match is wrong (too low
+in the example below).
 
 This repository shows the effect on a public machine, the PSI Injector 2 field map of the OPAL
 manual's tutorial. It compares OPAL 2024.1.0 as released (**unpatched**) with the same version
-with the two-line fix in [`sc_swap.patch`](sc_swap.patch) (**patched**).
+with the two-line fix in [`sc_swap.patch`](sc_swap.patch) (**patched**). Reported to OPAL as
+issue [#1771](https://github.com/OPALX-project/OPAL/issues/1771), with the fix as pull request
+[#1772](https://github.com/OPALX-project/OPAL/pull/1772).
 
 | | Unpatched | Patched |
 |---|---|---|
