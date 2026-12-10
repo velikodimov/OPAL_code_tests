@@ -1,0 +1,9 @@
+# Field maps: downloaded by each test's get_fieldmap.sh, not redistributed
+*.NAR
+# OPAL run folders and outputs (regenerate with each test's run.sh scripts)
+opal_gaussmatched_bug/1_bunch_charge_scan/unpatched/
+opal_gaussmatched_bug/1_bunch_charge_scan/patched/
+opal_gaussmatched_bug/2_tracking_50_turns/unpatched/
+opal_gaussmatched_bug/2_tracking_50_turns/patched/
+__pycache__/
+.DS_Store

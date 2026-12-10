@@ -1,0 +1,97 @@
+// PSI Injector 2 (field map ZYKL9Z.NAR of the OPAL manual's tutorial), protons:
+// OPAL's 6-D linear space-charge match (DISTRIBUTION TYPE=GAUSSMATCHED) on one closed
+// orbit, at one charge per bunch. No RF cavities: fixed energy.
+// OPAL finds the closed orbit at EKIN_MEV, builds the one-turn map around it, adds a
+// linear space-charge kick (rms-equivalent uniform ellipsoid) and iterates a 6-D beam
+// matrix (sigma matrix) that the map carries into itself, keeping the rms emittances
+// given below. The log ends with "* Converged ..." and the sigma matrix, or
+// "* Not converged ..." and an error.
+// No tracking: one step only, without space charge.
+// run.sh copies this deck into each run folder (<build>/Q_<pC>pC/) and writes the
+// charge per bunch Q_BUNCH (pC) to charge.dat there.
+CALL, FILE="charge.dat";
+
+TITLE, STRING="PSI Injector 2: OPAL GAUSSMATCHED linear space-charge match on one orbit";
+OPTION, VERSION=20240;            // input written for OPAL 2024.x
+OPTION, ECHO=FALSE;               // do not echo the input to the log
+OPTION, ENABLEHDF5=TRUE;          // HDF5 output on: OPAL stops with an error without it
+                                  // (loss-data files); one step only, so the file is small
+OPTION, PSDUMPFREQ=100000000;     // no phase-space dumps (longer than the run)
+OPTION, STATDUMPFREQ=100000000;   // no statistics dumps (longer than the run)
+OPTION, SPTDUMPFREQ=100000000;    // no single-particle track file (longer than the run)
+
+// Machine and orbit
+STRING FMAP = "../../../fieldmap/ZYKL9Z.NAR";   // field map (FMAPFN of the tutorial's
+                                  // Injector2.in; ../get_fieldmap.sh downloads it)
+REAL F_RF = 50.637;               // MHz, RF frequency (RFFREQ of the tutorial's Injector2.in)
+REAL H_RF = 10;                   // RF harmonic number (CYHARMON, same)
+REAL EKIN_MEV = 10.0;             // MeV, kinetic energy of the closed orbit (choice: an
+                                  // orbit well above injection, where a closed orbit exists)
+REAL PHI_START = 45.0;            // deg, azimuth of the match: a valley centre
+REAL R_GUESS = 1173.429108;       // mm, closed-orbit radius at PHI_START from OPAL's closed-
+                                  // orbit finder on this field map at 10 MeV: start value
+                                  // only, replaced by the closed orbit GAUSSMATCHED finds
+
+// Proton; PMASS is OPAL's proton rest mass (GeV)
+REAL EKIN = EKIN_MEV / 1000;                   // GeV, kinetic energy
+REAL ETOT = EKIN + PMASS;                      // GeV, total energy
+REAL PC_P = SQRT(ETOT*ETOT - PMASS*PMASS);     // GeV, momentum x c
+REAL BETAGAMMA = PC_P / PMASS;                 // beta gamma
+
+// Charge per bunch. GAUSSMATCHED takes it as BCURRENT / RFFREQ (OPAL source,
+// Distribution/SigmaGenerator.cpp: I lambda / c with lambda = c / RFFREQ): one bunch per
+// RF period, H_RF bunches per turn.
+REAL BEAM_CURRENT = Q_BUNCH * 1e-12 * F_RF * 1e6;   // A, average current: Q f_RF
+
+// Beam: normalised rms emittances of the tutorial's space-charge distribution
+// (Distribution/scdist.opal of the OPAL manual's tutorial, computed from its particle
+// coordinates), assumed conserved from injection. Longitudinally l x d(beta gamma)
+// (= c sigma_t sigma_W / mc^2), so OPAL's sigma_l x sigma_delta (delta = dp/p) is it
+// divided by beta gamma.
+REAL EPS_N_RMS_X = 0.994276;      // mm mrad, normalised rms, radial
+REAL EPS_N_RMS_Y = 0.490983;      // mm mrad, normalised rms, vertical
+REAL EPS_N_RMS_L = 0.993080;      // mm mrad, normalised rms, longitudinal l x d(beta gamma)
+REAL EPS_RMS_X = EPS_N_RMS_X / BETAGAMMA * 1e-6;   // m rad, geometric rms, radial
+REAL EPS_RMS_Y = EPS_N_RMS_Y / BETAGAMMA * 1e-6;   // m rad, geometric rms, vertical
+REAL EPS_L_RMS = EPS_N_RMS_L / BETAGAMMA * 1e-6;   // m, sigma_l x sigma_delta
+
+REAL NPART = 1000;                 // macro-particles of the generated matched beam (unused here)
+
+inj2: CYCLOTRON, TYPE="RING", FMAPFN=FMAP,
+      SYMMETRY=1,                  // the map holds the full ring; the 4 magnets differ slightly
+      CYHARMON=H_RF, RFFREQ=F_RF,  // no RF cavity; RFFREQ sets the bunch charge (above)
+      PHIINIT=PHI_START,           // deg, azimuth of the match
+      RINIT=R_GUESS,               // mm, start value (GAUSSMATCHED finds the orbit)
+      PRINIT=0.0,                  // beta gamma, start value (same)
+      FMLOWE=EKIN,                 // GeV, energy range of the closed-orbit search:
+      FMHIGHE=EKIN;                // one orbit only
+l1: LINE = (inj2);                 // no RF cavities: fixed energy
+
+// GAUSSMATCHED inputs are the rms emittance DIVIDED BY PI: OPAL multiplies EX, EY, ET
+// by pi before using them (OPAL source, Distribution/SigmaGenerator.cpp:
+// emittance = ex * Physics::pi * ...), although its help text and log do not show this.
+REAL EX_OPAL = EPS_RMS_X / PI;     // m rad, OPAL input for EPS_RMS_X
+REAL EY_OPAL = EPS_RMS_Y / PI;     // m rad, OPAL input for EPS_RMS_Y
+REAL ET_OPAL = EPS_L_RMS / PI;     // m, OPAL input for EPS_L_RMS
+dist: DISTRIBUTION, TYPE=GAUSSMATCHED, LINE=l1,
+      EX=EX_OPAL, EY=EY_OPAL, ET=ET_OPAL,   // rms emittances / pi, see above
+      NSTEPS=1440,                 // integration steps per turn of the closed-orbit
+                                   // finder and the one-turn map (0.25 deg)
+      SECTOR=FALSE, NSECTORS=1,    // the full ring, field not averaged over sectors
+      RGUESS=R_GUESS/1000,         // m, start radius of the closed-orbit finder
+      MAXSTEPSCO=100,              // iteration limit of the closed-orbit finder
+      MAXSTEPSSI=2000,             // iteration limit of the match
+      DENERGY=0.001;               // GeV, energy step of the search (unused: one orbit)
+// no space charge in the one tracking step; the grid settings are required but unused
+fs: FIELDSOLVER, FSTYPE=NONE, MX=8, MY=8, MT=8,
+    PARFFTX=true, PARFFTY=true, PARFFTT=false,
+    BCFFTX=open, BCFFTY=open, BCFFTT=open;
+beam1: BEAM, PARTICLE=PROTON, PC=PC_P, NPART=NPART,
+      BCURRENT=BEAM_CURRENT,       // A
+      BFREQ=F_RF;                  // MHz, bunch frequency: one bunch per RF period
+
+// one step: the run exists for the match, made before tracking starts
+TRACK, LINE=l1, BEAM=beam1, MAXSTEPS=1, STEPSPERTURN=1440;
+RUN, METHOD="CYCLOTRON-T", BEAM=beam1, FIELDSOLVER=fs, DISTRIBUTION=dist;
+ENDTRACK;
+STOP;

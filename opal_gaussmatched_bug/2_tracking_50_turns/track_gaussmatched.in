@@ -1,0 +1,96 @@
+// PSI Injector 2 (field map ZYKL9Z.NAR of the OPAL manual's tutorial), protons:
+// OPAL's own GAUSSMATCHED beam tracked N_TURNS turns on one closed orbit, at fixed energy
+// (no RF), with FFT space charge, to see whether its rms sizes stay constant (matched) or
+// oscillate (mismatched). GAUSSMATCHED finds the closed orbit, matches the beam matrix
+// with linear space charge, draws NPART particles from it and starts them on its closed
+// orbit; the tracking then computes space charge from the particles (FFT field solver,
+// which does not use GAUSSMATCHED's space-charge model).
+// The match settings are those of ../1_bunch_charge_scan/gaussmatched.in. Run with OPAL
+// 2024.1.0 as released, or with sc_swap.patch applied: run.sh picks the build.
+// run.sh copies this deck into the run folder (unpatched/ or patched/) and writes the
+// charge per bunch Q_BUNCH (pC) to charge.dat there: the build's GAUSSMATCHED limit.
+CALL, FILE="charge.dat";
+
+REAL N_TURNS = 50;                 // turns tracked
+REAL STEPS = 3600;                 // integration steps per turn (0.1 deg; nstep1 of the
+                                   // tutorial's Injector2.in)
+REAL NPART = 50000;                // macro-particles of the generated matched beam
+
+TITLE, STRING="PSI Injector 2: 50 turns of OPAL's GAUSSMATCHED beam with space charge";
+OPTION, VERSION=20240;            // input written for OPAL 2024.x
+OPTION, ECHO=FALSE;               // do not echo the input to the log
+OPTION, ENABLEHDF5=TRUE;          // phase-space dumps to track_gaussmatched.h5
+OPTION, PSDUMPEACHTURN=FALSE;     // dumps by step count (PSDUMPFREQ below)
+OPTION, PSDUMPFREQ=STEPS;         // a dump at the start and after every turn (at PHI_START)
+OPTION, PSDUMPFRAME=BUNCH_MEAN;   // dumps in the bunch-centre frame
+                                  // (x radial, y longitudinal, z vertical)
+REAL N_STATS = 144;                // beam statistics per turn (every 2.5 deg)
+OPTION, STATDUMPFREQ=STEPS/N_STATS;   // statistics file (.stat), every 2.5 deg of azimuth
+OPTION, SPTDUMPFREQ=100000000;    // no single-particle track file (longer than the run)
+
+// Machine and orbit (as ../1_bunch_charge_scan/gaussmatched.in)
+STRING FMAP = "../../fieldmap/ZYKL9Z.NAR";   // field map (FMAPFN of the tutorial's
+                                  // Injector2.in; ../get_fieldmap.sh downloads it)
+REAL F_RF = 50.637;               // MHz, RF frequency (RFFREQ of the tutorial's Injector2.in)
+REAL H_RF = 10;                   // RF harmonic number (CYHARMON, same)
+REAL EKIN_MEV = 10.0;             // MeV, kinetic energy of the closed orbit
+REAL PHI_START = 45.0;            // deg, azimuth of the match and of the start: a valley centre
+REAL R_GUESS = 1173.429108;       // mm, start value of the closed-orbit search (OPAL's
+                                  // closed-orbit finder at 10 MeV), replaced by the orbit
+                                  // GAUSSMATCHED finds
+
+// Proton; PMASS is OPAL's proton rest mass (GeV)
+REAL EKIN = EKIN_MEV / 1000;                   // GeV, kinetic energy
+REAL ETOT = EKIN + PMASS;                      // GeV, total energy
+REAL PC_P = SQRT(ETOT*ETOT - PMASS*PMASS);     // GeV, momentum x c
+REAL BETAGAMMA = PC_P / PMASS;                 // beta gamma
+
+// Charge per bunch. GAUSSMATCHED takes it as BCURRENT / RFFREQ (OPAL source,
+// Distribution/SigmaGenerator.cpp); the tracking as BCURRENT / BFREQ: one bunch per RF
+// period, BFREQ = RFFREQ = F_RF.
+REAL BEAM_CURRENT = Q_BUNCH * 1e-12 * F_RF * 1e6;   // A, average current: Q f_RF
+
+// Beam: normalised rms emittances of the tutorial's scdist.opal
+// (as ../1_bunch_charge_scan/gaussmatched.in), geometric on this orbit
+REAL EPS_N_RMS_X = 0.994276;      // mm mrad, normalised rms, radial
+REAL EPS_N_RMS_Y = 0.490983;      // mm mrad, normalised rms, vertical
+REAL EPS_N_RMS_L = 0.993080;      // mm mrad, normalised rms, longitudinal l x d(beta gamma)
+REAL EPS_RMS_X = EPS_N_RMS_X / BETAGAMMA * 1e-6;   // m rad, geometric rms, radial
+REAL EPS_RMS_Y = EPS_N_RMS_Y / BETAGAMMA * 1e-6;   // m rad, geometric rms, vertical
+REAL EPS_L_RMS = EPS_N_RMS_L / BETAGAMMA * 1e-6;   // m, sigma_l x sigma_delta
+
+inj2: CYCLOTRON, TYPE="RING", FMAPFN=FMAP,
+      SYMMETRY=1,                  // the map holds the full ring; the 4 magnets differ slightly
+      CYHARMON=H_RF, RFFREQ=F_RF,  // no RF cavity; RFFREQ sets the bunch charge (above)
+      PHIINIT=PHI_START,           // deg, azimuth of the match and the start
+      RINIT=R_GUESS,               // mm, start value (GAUSSMATCHED finds the orbit)
+      PRINIT=0.0,                  // beta gamma, start value (same)
+      FMLOWE=EKIN,                 // GeV, energy range of the closed-orbit search:
+      FMHIGHE=EKIN;                // one orbit only
+l1: LINE = (inj2);                 // no RF cavities: fixed energy
+
+// GAUSSMATCHED inputs are the rms emittance DIVIDED BY PI (../1_bunch_charge_scan/gaussmatched.in)
+REAL EX_OPAL = EPS_RMS_X / PI;     // m rad, OPAL input for EPS_RMS_X
+REAL EY_OPAL = EPS_RMS_Y / PI;     // m rad, OPAL input for EPS_RMS_Y
+REAL ET_OPAL = EPS_L_RMS / PI;     // m, OPAL input for EPS_L_RMS
+dist: DISTRIBUTION, TYPE=GAUSSMATCHED, LINE=l1,
+      EX=EX_OPAL, EY=EY_OPAL, ET=ET_OPAL,   // rms emittances / pi
+      NSTEPS=1440,                 // integration steps per turn of the closed-orbit
+                                   // finder and the one-turn map (as the scan)
+      SECTOR=FALSE, NSECTORS=1,    // the full ring, field not averaged over sectors
+      RGUESS=R_GUESS/1000,         // m, start radius of the closed-orbit finder
+      MAXSTEPSCO=100,              // iteration limit of the closed-orbit finder
+      MAXSTEPSSI=2000,             // iteration limit of the match (as the scan)
+      DENERGY=0.001;               // GeV, energy step of the search (unused: one orbit)
+// space charge on a 16^3 grid with open boundaries
+fs: FIELDSOLVER, FSTYPE=FFT, MX=16, MY=16, MT=16,
+    PARFFTX=true, PARFFTY=true, PARFFTT=false,
+    BCFFTX=open, BCFFTY=open, BCFFTT=open;
+beam1: BEAM, PARTICLE=PROTON, PC=PC_P, NPART=NPART,
+      BCURRENT=BEAM_CURRENT,       // A
+      BFREQ=F_RF;                  // MHz, bunch frequency: one bunch per RF period
+
+TRACK, LINE=l1, BEAM=beam1, MAXSTEPS=N_TURNS*STEPS, STEPSPERTURN=STEPS;
+RUN, METHOD="CYCLOTRON-T", BEAM=beam1, FIELDSOLVER=fs, DISTRIBUTION=dist;
+ENDTRACK;
+STOP;
